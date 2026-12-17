@@ -9,6 +9,8 @@
   let last = { el: null, kind: null, url: null }; // what was under the cursor at the last right-click
   let told = null; // last menu state sent: 'image' | 'video' | 'none' | 'shielded-video'
   let unblock = true; // setting: right-click works on pictures even where the site blocks it
+  let fullSize = true; // setting: save the big picture when the page shows a small copy
+  let hoverButton = true; // setting: a round save button on pictures and videos under the mouse
 
   const FIREFOX = chrome.runtime.getURL('').startsWith('moz-');
   const alive = () => { try { return !!chrome.runtime?.id; } catch { return false; } };
@@ -50,7 +52,7 @@
   function stackAt(x, y, root = document, seen = new Set()) {
     const out = [];
     for (const el of root.elementsFromPoint(x, y)) {
-      if (seen.has(el)) continue;
+      if (seen.has(el) || el === btnHost) continue;
       seen.add(el);
       const inner = el instanceof HTMLElement && shadowOf(el);
       if (inner) out.push(...stackAt(x, y, inner, seen));
@@ -122,8 +124,15 @@
   let t;
   document.addEventListener('pointerover', (e) => {
     if (!e.isTrusted) return;
+    const top = e.composedPath()[0]; // gone once the event is over
+    if (top === btnHost) return; // moving onto the save button keeps it
     clearTimeout(t);
-    t = setTimeout(() => { try { tell(look(e).state); } catch { /* odd page */ } }, 50);
+    t = setTimeout(() => {
+      try {
+        tell(look(e).state);
+        if (hoverButton && e.pointerType !== 'touch') showButton(isNative(top) && !isSpacer(top) ? hitOf(top) : mediaBelow(e.clientX, e.clientY));
+      } catch { /* odd page */ }
+    }, 50);
   }, { capture: true, passive: true });
 
   const onRight = (e) => {
@@ -149,11 +158,16 @@
     if (plain) e.stopImmediatePropagation();
   };
   for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick', 'contextmenu']) window.addEventListener(type, keep, true);
-  const readSetting = () => chrome.storage.sync.get('settings').then(({ settings }) => { unblock = settings?.unblock !== false; }, () => {});
+  const readSetting = () => chrome.storage.sync.get('settings').then(({ settings }) => {
+    unblock = settings?.unblock !== false;
+    fullSize = settings?.fullSize !== false;
+    hoverButton = settings?.hoverButton !== false;
+    if (!hoverButton) hideButton();
+  }, () => {});
   readSetting();
   chrome.storage.onChanged.addListener((c) => { if (c.settings) readSetting(); });
   document.addEventListener('visibilitychange', () => { told = null; });
-  document.documentElement?.addEventListener('pointerleave', () => { clearTimeout(t); tell('none'); });
+  document.documentElement?.addEventListener('pointerleave', () => { clearTimeout(t); tell('none'); hideButton(); });
 
   // ------------------------------------------------------------ details for the service worker
 
@@ -175,6 +189,72 @@
     return [...new Set(og ? [...list, og] : list)];
   }
 
+  const abs = (u) => { try { return new URL(u, document.baseURI).href; } catch { return u; } };
+
+  // ------------------------------------------------------------ full-size pictures
+  // Pages often show a small copy and keep the big one elsewhere. Each guess is tried first; the
+  // service worker falls back to the next one, and finally to the picture as shown.
+
+  const IMG_PATH = /\.(jpe?g|jfif|png|gif|webp|avif|bmp|tiff?|heic|jxl)$/i;
+
+  // Known sites, where the small copy's address says where the original is.
+  function siteOriginal(url) {
+    let u;
+    try { u = new URL(url); } catch { return null; }
+    const host = u.hostname;
+    // Reddit: preview.redd.it/<title>-v0-<id>.png?width=320&… -> i.redd.it/<id>.png
+    if (host === 'preview.redd.it') {
+      const m = /(?:^|-v0-)([a-z0-9]+\.(?:jpe?g|png|gif|webp))$/i.exec(u.pathname.split('/').pop() || '');
+      return m ? `https://i.redd.it/${m[1]}` : null;
+    }
+    // X / Twitter: pbs.twimg.com/media/<id>?format=jpg&name=small -> name=orig
+    if (host === 'pbs.twimg.com' && u.pathname.startsWith('/media/')) {
+      if (u.searchParams.get('name') === 'orig') return null;
+      u.searchParams.set('name', 'orig');
+      return u.href;
+    }
+    // Wikipedia / Wikimedia: /thumb/a/ab/File.jpg/320px-File.jpg -> /a/ab/File.jpg
+    if (host === 'upload.wikimedia.org') {
+      const m = /^(.*)\/thumb(\/[0-9a-f]\/[0-9a-f]{2}\/[^/]+)\/[^/]+$/.exec(u.pathname);
+      if (m) { u.pathname = m[1] + m[2]; u.search = ''; return u.href; }
+    }
+    return null;
+  }
+
+  // A link around the picture that leads straight to a picture file: usually the big one.
+  function linkedImage(el) {
+    const a = el?.closest?.('a[href]');
+    if (!a) return null;
+    try {
+      const u = new URL(a.href, document.baseURI);
+      return /^https?:$/.test(u.protocol) && IMG_PATH.test(u.pathname) ? u.href : null;
+    } catch { return null; }
+  }
+
+  // The widest picture the page offers in srcset, when the browser picked a smaller one.
+  function largestSrcset(el) {
+    if (!(el instanceof HTMLImageElement)) return null;
+    const sets = [el.srcset, ...[...(el.parentElement instanceof HTMLPictureElement ? el.parentElement.querySelectorAll('source') : [])]
+      .filter((s) => !s.type || /^image\/(jpeg|png|gif|webp|avif)$/.test(s.type)).map((s) => s.srcset)];
+    let best = null, bestW = 0;
+    for (const set of sets.filter(Boolean)) {
+      for (const part of set.split(/,\s+/)) {
+        const [u, d] = part.trim().split(/\s+/);
+        const w = /^(\d+)w$/.exec(d || '')?.[1] * 1 || /^([\d.]+)x$/.exec(d || '')?.[1] * 10000 || 0;
+        if (u && w > bestW) { best = u; bestW = w; }
+      }
+    }
+    return best;
+  }
+
+  function imageUrls({ el, url }) {
+    if (!url) return [];
+    if (!fullSize || url.startsWith('blob:') || url.startsWith('data:')) return [url];
+    const link = linkedImage(el), set = largestSrcset(el);
+    const guesses = [siteOriginal(url), link && siteOriginal(abs(link)), link, set && siteOriginal(abs(set)), set];
+    return [...new Set([...guesses.filter(Boolean).map(abs), abs(url)])];
+  }
+
   function describe({ kind, srcUrl }) {
     let hit = last;
     // The browser says what it clicked; trust that unless it's an invisible spacer picture.
@@ -183,8 +263,8 @@
       if (kind === 'image') hit = { el: hit.url === srcUrl ? hit.el : null, kind: 'image', url: srcUrl };
       else if (!(hit.el instanceof HTMLVideoElement)) hit = { el: [...document.querySelectorAll('video')].find((v) => v.currentSrc === srcUrl) || null, kind: 'video', url: srcUrl };
     }
-    const abs = (u) => { try { return new URL(u, document.baseURI).href; } catch { return u; } };
-    const urls = (hit.el instanceof HTMLVideoElement ? videoUrls(hit.el) : [hit.url]).filter(Boolean).map(abs);
+    if (hit.kind === 'image' && !hit.el && hit.url) hit = { ...hit, el: [...document.images].find((i) => imgUrl(i) === hit.url) || null };
+    const urls = (hit.el instanceof HTMLVideoElement ? videoUrls(hit.el) : imageUrls(hit)).filter(Boolean).map(abs);
     return { kind: hit.kind, urls, title: document.title || '', alt: hit.el?.alt || '', page: location.href, referrerPolicy: hit.el?.referrerPolicy || '' };
   }
 
@@ -224,6 +304,112 @@
       return true;
     }
   });
+
+  // ------------------------------------------------------------ save button on the picture
+  // A small round button in the top right corner of the picture or video under the mouse. It lives
+  // outside the page's own elements, so links and players around the picture never see the click.
+
+  const BTN = 34, GAP = 8, BTN_MIN = 100; // smaller pictures (avatars, icons) get no button
+  let btnHost = null, btn = null, anchor = null, busyBtn = false;
+  const ICONS = { // drawn with DOM calls: some sites forbid innerHTML (Trusted Types)
+    save: 'M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14',
+    busy: 'M12 4a8 8 0 1 0 8 8',
+    done: 'M5 12.5l4.5 4.5L19 7',
+    error: 'M7 7l10 10M17 7L7 17',
+  };
+  const BTN_CSS = `
+    :host { all: initial; position: fixed; z-index: 2147483646; top: 0; left: 0; }
+    button { all: unset; box-sizing: border-box; width: ${BTN}px; height: ${BTN}px; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+      background: rgba(23,24,27,.78); color: #fff; border: 1px solid rgba(255,255,255,.22); box-shadow: 0 2px 10px rgba(0,0,0,.35);
+      backdrop-filter: blur(6px); transition: opacity .15s, transform .15s, background .15s; opacity: 0; transform: scale(.85); }
+    button.on { opacity: 1; transform: none; }
+    button:hover { background: rgba(37,99,235,.92); }
+    button:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+    button.done { background: rgba(5,150,105,.92); }
+    button.error { background: rgba(220,38,38,.92); }
+    button.busy svg { animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }`;
+
+  function makeButton() {
+    btnHost = document.createElement('snag-button');
+    const root = btnHost.attachShadow({ mode: 'closed' });
+    const style = document.createElement('style');
+    style.textContent = BTN_CSS;
+    btn = document.createElement('button');
+    btn.type = 'button';
+    root.append(style, btn);
+    setIcon('save');
+  }
+
+  function setIcon(state) {
+    btn.className = 'on ' + state;
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    path.setAttribute('d', ICONS[state]);
+    svg.append(path);
+    btn.replaceChildren(svg);
+    btn.setAttribute('aria-label', state === 'busy' ? 'Saving…' : `Save ${anchor?.kind || 'image'} to Downloads`);
+    btn.title = state === 'busy' ? 'Saving…' : `Save ${anchor?.kind || 'image'} to Downloads`;
+  }
+
+  // Top right of the part of the picture that is on screen
+  function placeButton() {
+    if (!anchor || !btnHost) return;
+    const r = anchor.el.getBoundingClientRect();
+    const left = Math.min(r.right, innerWidth) - BTN - GAP, top = Math.max(r.top, 0) + GAP;
+    const bottom = Math.min(r.bottom, innerHeight);
+    if (!anchor.el.isConnected || bottom - top < BTN || left < Math.max(r.left, 0)) { if (!busyBtn) hideButton(); return; }
+    btnHost.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+  }
+
+  function showButton(hit) {
+    if (busyBtn) return; // keep it where it is until the save is done
+    const r = hit?.el?.getBoundingClientRect();
+    if (!r || r.width < BTN_MIN || r.height < BTN_MIN) { hideButton(); return; }
+    if (anchor?.el === hit.el && btnHost?.isConnected) { anchor = hit; placeButton(); return; }
+    if (!btnHost) makeButton();
+    anchor = hit;
+    setIcon('save');
+    btn.classList.remove('on');
+    (document.body || document.documentElement).append(btnHost);
+    placeButton();
+    requestAnimationFrame(() => btn.classList.add('on'));
+  }
+
+  function hideButton() {
+    if (busyBtn) return;
+    anchor = null;
+    btnHost?.remove();
+  }
+
+  addEventListener('scroll', () => { if (anchor) requestAnimationFrame(placeButton); }, { capture: true, passive: true });
+  addEventListener('resize', () => { if (anchor) requestAnimationFrame(placeButton); }, { passive: true });
+
+  // Runs before the page's own handlers (this script starts first) and keeps the click to itself.
+  const onButton = (e) => {
+    if (!btnHost || e.target !== btnHost) return;
+    e.stopImmediatePropagation();
+    if (e.type === 'click' && e.isTrusted && e.button === 0) save();
+  };
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu']) window.addEventListener(type, onButton, true);
+
+  async function save() {
+    if (busyBtn || !anchor || !alive()) return;
+    busyBtn = true;
+    last = anchor;
+    const what = describe({ kind: 'overlay' });
+    setIcon('busy');
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: 'save', what }); } catch { /* extension reloaded */ }
+    setIcon(r?.ok ? 'done' : 'error');
+    setTimeout(() => {
+      busyBtn = false;
+      if (btnHost?.isConnected && anchor) { setIcon('save'); placeButton(); }
+    }, 1500);
+  }
 
   // ------------------------------------------------------------ message in the corner
 
