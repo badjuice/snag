@@ -20,11 +20,15 @@ async function init() {
     $('preview').textContent = `Downloads/${dir ? dir + '/' : ''}${$('originalNames').checked ? 'IMG_2041' : 'Sunset at the beach - Photo blog'}.jpg`;
   };
   $('convertWebp').checked = settings.convertWebp;
+  $('fullSize').checked = settings.fullSize;
+  $('hoverButton').checked = settings.hoverButton;
   $('originalNames').checked = settings.originalNames;
   $('unblock').checked = settings.unblock;
   $('folder').value = settings.folder;
   preview();
   $('convertWebp').addEventListener('change', () => save({ convertWebp: $('convertWebp').checked }));
+  $('hoverButton').addEventListener('change', () => save({ hoverButton: $('hoverButton').checked }));
+  $('fullSize').addEventListener('change', () => save({ fullSize: $('fullSize').checked }));
   $('unblock').addEventListener('change', () => save({ unblock: $('unblock').checked }));
   $('originalNames').addEventListener('change', () => { preview(); save({ originalNames: $('originalNames').checked }); });
   $('folder').addEventListener('input', () => {

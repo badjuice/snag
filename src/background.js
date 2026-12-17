@@ -48,18 +48,32 @@ async function onMenu(info, tab) {
   if (!what?.urls?.length) {
     what = { kind: info.menuItemId === 'video' ? 'video' : what?.kind || 'image', urls: info.srcUrl ? [info.srcUrl] : [], title: tab?.title || '', page: info.frameUrl || info.pageUrl || '' };
   }
-  const job = { ...what, ...at, incognito: !!tab?.incognito };
+  return save({ ...what, ...at, incognito: !!tab?.incognito });
+}
+
+// The round button on the picture: the page has already worked out what to save. The button shows
+// its own progress, so only problems get a message.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type !== 'save' || !sender.tab || !msg.what?.kind) return;
+  const what = { ...msg.what, urls: (msg.what.urls || []).filter((u) => typeof u === 'string') };
+  save({ ...what, tabId: sender.tab.id, frameId: sender.frameId ?? 0, incognito: !!sender.tab.incognito }, true).then((ok) => reply({ ok }));
+  return true;
+});
+
+async function save(job, quiet = false) {
   // Quick saves stay silent (the browser shows its own download); slow ones say they're working.
   let busy = false;
-  const slow = setTimeout(() => { busy = true; toast(job, 'busy', `Saving ${job.kind}…`); }, 1200);
+  const slow = quiet ? null : setTimeout(() => { busy = true; toast(job, 'busy', `Saving ${job.kind}…`); }, 1200);
   try {
     if (!job.urls.length) throw new Error(`Couldn't find the address of this ${job.kind}.`);
     await (job.kind === 'video' ? saveVideo(job) : saveImage(job));
     clearTimeout(slow);
     if (busy) toast(job, 'done', job.kind === 'video' ? 'Download started' : 'Saved to Downloads');
+    return true;
   } catch (e) {
     clearTimeout(slow);
     fail(job, e);
+    return false;
   }
 }
 
@@ -166,8 +180,17 @@ async function asPage(job, url, fn) {
 
 // ------------------------------------------------------------------ images
 
+// The page lists the full-size guesses first and the picture as shown last: the first one that
+// really is a picture wins. If none is, the reason given is the shown picture's own.
 async function saveImage(job) {
-  const url = job.urls[0];
+  let problem = null;
+  for (const url of job.urls) {
+    try { return await saveImageFrom(job, url); } catch (e) { problem = e; }
+  }
+  throw problem;
+}
+
+async function saveImageFrom(job, url) {
   const original = (await Snag.getSettings()).convertWebp;
   const viaPage = async () => {
     const r = await chrome.tabs.sendMessage(job.tabId, { type: 'readImage', url }, { frameId: job.frameId });

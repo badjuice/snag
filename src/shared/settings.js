@@ -3,7 +3,9 @@
   'use strict';
   const DEFAULTS = {
     convertWebp: true, // save WebP/AVIF pictures in their original format (JPG, PNG or GIF)
+    fullSize: true, // save the full-size picture when the page shows a smaller copy
     originalNames: true, // name files as the site does; off = after the page's title
+    hoverButton: true, // a round save button on pictures and videos under the mouse
     unblock: true, // right-click works on pictures and videos even where the site blocks it
     folder: '', // folder inside Downloads; empty = Downloads itself
   };
