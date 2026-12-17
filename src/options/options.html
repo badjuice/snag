@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Snag</title>
+  <link rel="icon" href="../../icons/icon32.png">
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="side">
+      <div class="brand">
+        <img src="../../icons/icon128.png" alt="" width="36" height="36">
+        <div><b>Snag</b><span class="ver" id="ver"></span></div>
+      </div>
+      <nav class="nav" aria-label="Sections">
+        <a href="#settings" data-page="settings" class="tone-blue">
+          <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></span>
+          <span class="nl">Settings<small>Format and folder</small></span>
+        </a>
+        <a href="#changelog" data-page="changelog" class="tone-pink">
+          <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 5.3L20 9l-4.4 3.8L17 18.5 12 15.6 7 18.5l1.4-5.7L4 9l5.8-.7z"/></svg></span>
+          <span class="nl">What's new<small>Changelog</small></span>
+        </a>
+      </nav>
+      <footer class="credits">
+        <span>Made by <a href="https://github.com/badjuice" target="_blank" rel="noopener" title="BadJuice on GitHub">BadJuice</a></span>
+        <small>Built with <a href="https://claude.com/claude-code" target="_blank" rel="noopener">Claude Code</a> · GPL-2.0</small>
+      </footer>
+    </aside>
+
+    <main>
+      <!-- ============================== SETTINGS -->
+      <section class="page" id="page-settings" data-page="settings">
+        <header class="page-h">
+          <div><h1>Settings</h1><p class="sub">Right-click any image or video and choose <b>Save image to Downloads</b> or <b>Save video to Downloads</b>.</p></div>
+          <span id="savedFlag" class="flag" aria-live="polite"></span>
+        </header>
+
+        <section class="card tone-orange">
+          <div class="card-h">
+            <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5L6 20"/></svg></span>
+            <div><h2>Picture format</h2><p>What to do with WebP and AVIF pictures</p></div>
+          </div>
+          <label class="toggle">
+            <input id="convertWebp" type="checkbox">
+            <span class="sw" aria-hidden="true"></span>
+            <span><b>Save WebP pictures in their original format</b><small>Asks the website for the original JPG, PNG or GIF first. If it only has WebP, the picture is converted: animations become GIF, see-through and lossless pictures PNG, everything else JPG. AVIF pictures too. Turn this off to keep files exactly as the site sends them.</small></span>
+          </label>
+        </section>
+
+        <section class="card tone-violet">
+          <div class="card-h">
+            <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5" stroke-linecap="round"/></svg></span>
+            <div><h2>Protected pictures</h2><p>Layers on top of pictures are always seen through</p></div>
+          </div>
+          <label class="toggle">
+            <input id="unblock" type="checkbox">
+            <span class="sw" aria-hidden="true"></span>
+            <span><b>Right-click where the site blocks it</b><small>Shows the normal menu on pictures and videos even if the site turned right-click off. Turn this off if a site has its own useful menu on pictures.</small></span>
+          </label>
+        </section>
+
+        <section class="card tone-red" id="access" hidden>
+          <div class="card-h">
+            <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+            <div><h2>Snag can't see websites yet</h2><p>It needs access to the sites you save from, or the menu entries won't work everywhere</p></div>
+          </div>
+          <button type="button" class="btn info" id="allow">Allow on all websites</button>
+        </section>
+
+        <section class="card tone-blue">
+          <div class="card-h">
+            <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+            <div><h2>Where files go</h2><p>Names, and an optional folder inside Downloads</p></div>
+          </div>
+          <label class="toggle">
+            <input id="originalNames" type="checkbox">
+            <span class="sw" aria-hidden="true"></span>
+            <span><b>Keep original file names</b><small>Saves files under the name they have on the website. Turn this off to name them after the page's title instead, handy on sites where names are just random letters.</small></span>
+          </label>
+          <label class="field" style="margin-top: 12px">
+            <span class="lbl">Folder inside Downloads</span>
+            <input id="folder" type="text" spellcheck="false" placeholder="(none: straight into Downloads)">
+          </label>
+          <div class="preview"><span class="pv-l">Preview</span><code id="preview"></code></div>
+        </section>
+      </section>
+
+      <!-- ============================== CHANGELOG -->
+      <section class="page tone-pink" id="page-changelog" data-page="changelog" hidden>
+        <header class="page-h">
+          <div><h1>What's new</h1><p class="sub">Every change, newest first.</p></div>
+        </header>
+        <div class="legend">
+          <span class="badge added">Added</span><span class="badge changed">Changed</span><span class="badge removed">Removed</span><span class="badge fixed">Fixed</span>
+        </div>
+        <div id="clog" class="clog"><p class="muted">Loading…</p></div>
+      </section>
+    </main>
+  </div>
+  <script src="../shared/settings.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

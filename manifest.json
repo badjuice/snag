@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Snag",
+  "version": "0.1.0",
+  "description": "Right-click any image or video on any website and save it straight to your Downloads folder. WebP pictures are saved as JPG, PNG or GIF.",
+  "minimum_chrome_version": "121",
+  "browser_specific_settings": {
+    "gecko": { "id": "snag@badjuice", "strict_min_version": "140.0", "data_collection_permissions": { "required": ["none"] } }
+  },
+  "permissions": ["contextMenus", "downloads", "storage", "offscreen", "scripting", "declarativeNetRequestWithHostAccess"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "src/background.js",
+    "scripts": ["src/shared/settings.js", "src/offscreen/gif.js", "src/offscreen/offscreen.js", "src/background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["src/content/content.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true
+    }
+  ],
+  "options_ui": { "page": "src/options/options.html", "open_in_tab": true },
+  "action": {
+    "default_title": "Snag settings",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png" }
+  },
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+}
